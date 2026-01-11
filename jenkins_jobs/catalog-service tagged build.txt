@@ -1,0 +1,64 @@
+# This text file contains lines of commands used to configure the catalog-servic tagged build job in Jenkins
+# This is a freestyle project, meaning that each block represents each step to be configured in the job itself.
+
+# Parameters required:
+- String Parameter: VERSION (default: 1.0)
+
+
+#############
+# Execute shell: Gradle build
+#############
+chmod +x gradlew
+pkill -f GradleDaemon || true # kill any daemons that are stopped
+./gradlew build
+
+#############
+# Execute shell: AWS connection, Docker building and pushing of images
+#############
+export AWS_ACCESS_KEY_ID=$AWS_ACCESS_KEY_ID
+export AWS_SECRET_ACCESS_KEY=$AWS_SECRET_ACCESS_KEY
+export AWS_DEFAULT_REGION="eu-west-1"
+
+#!/bin/bash
+set -e
+
+AWS_REGION="eu-west-1"
+ACCOUNT_ID=$(aws sts get-caller-identity --query Account --output text)
+REPO_NAME="catalog-service"
+IMAGE="$ACCOUNT_ID.dkr.ecr.$AWS_REGION.amazonaws.com/$REPO_NAME"
+
+# Authenticate Docker to ECR
+aws ecr get-login-password --region $AWS_REGION \
+  | docker login --username AWS --password-stdin $IMAGE
+
+# Build the Docker image
+COMMIT_SHA=$(git rev-parse --short HEAD)
+
+docker build -t $IMAGE:${VERSION} .
+
+# Push both tags
+docker push $IMAGE:${VERSION}
+
+echo "Image pushed to: $IMAGE:${VERSION}"
+
+#############
+# Execute shell: Push tag changes to operator-config
+#############
+#!/bin/bash
+set -e
+
+# Clone the operator-config repo
+rm -rf operator-config
+git clone https://x-access-token:${GITHUB_PAT}@github.com/DuechayapolCloudNative/operator-config.git
+cd operator-config
+
+# Update the image tag in deployment.yaml
+sed -i "s|catalog-service:.*|catalog-service:${VERSION}|g" catalog-service-prod/deployment.yaml
+
+# Commit and Push
+git config user.email "jenkins@duechayapolgmit.github.io" 
+git config user.name "Jenkins"
+
+git add catalog-service-prod/deployment.yaml
+git commit -m "Update catalog-service-prod image to ${VERSION}"
+git push https://x-access-token:${GITHUB_PAT}@github.com/DuechayapolCloudNative/operator-config.git main

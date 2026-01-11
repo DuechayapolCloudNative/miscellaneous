@@ -1,0 +1,15 @@
+project: default
+source:
+  repoURL: https://github.com/DuechayapolCloudNative/operator-config
+  path: catalog-service-dev
+  targetRevision: main
+destination:
+  server: https://kubernetes.default.svc
+  namespace: catalog-dev
+syncPolicy:
+  automated:
+    prune: true
+    selfHeal: true
+    enabled: true
+  syncOptions:
+    - CreateNamespace=true
